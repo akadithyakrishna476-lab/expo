@@ -1,279 +1,531 @@
-import { Ionicons } from '@expo/vector-icons';
-import { useLocalSearchParams, useRouter, useNavigation } from 'expo-router';
-import React, { useEffect, useRef, useState } from 'react';
+import { Ionicons } from "@expo/vector-icons";
+import { useLocalSearchParams, useNavigation } from "expo-router";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
+    ActivityIndicator,
     FlatList,
+    KeyboardAvoidingView,
+    Platform,
     SafeAreaView,
     StyleSheet,
     Text,
     TextInput,
     TouchableOpacity,
     View,
-} from 'react-native';
+} from "react-native";
+import { auth } from "../firebase/firebaseConfig";
+import {
+    bootstrapFacultyChats,
+    bootstrapRepChats,
+    canAccessChat,
+    getUserProfile,
+    markChatAsSeen,
+    sendChatMessage,
+    subscribeChatMessages,
+    subscribeUnreadByChat,
+    subscribeUserChats,
+} from "../utils/facultyRepChatService";
+
+const getRoleType = (user) => {
+  const role = (user?.role || user?.role_level || "")
+    .toString()
+    .toLowerCase()
+    .trim();
+  if (role === "faculty") return "faculty";
+  if (
+    user?.activeRep === true &&
+    (role === "cr" || role === "rep" || user?.isCR || user?.isRepresentative)
+  )
+    return "rep";
+  return "unknown";
+};
+
+const formatTimestamp = (value) => {
+  if (!value) return "";
+  const date = value?.toDate ? value.toDate() : new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+};
 
 const ChatWithRepScreen = () => {
-  const router = useRouter();
   const navigation = useNavigation();
-  const { classId, year } = useLocalSearchParams();
-  
-  const [messages, setMessages] = useState([
-    {
-      id: '1',
-      sender: 'rep',
-      senderName: 'Rahul Kumar',
-      message: 'Hi, I\'ve submitted the attendance for yesterday\'s class',
-      timestamp: '10:30 AM',
-    },
-    {
-      id: '2',
-      sender: 'faculty',
-      senderName: 'You',
-      message: 'Great! I\'ll review it shortly',
-      timestamp: '10:32 AM',
-    },
-    {
-      id: '3',
-      sender: 'rep',
-      senderName: 'Rahul Kumar',
-      message: 'Also, students are asking about the assignment deadline. Can you confirm?',
-      timestamp: '10:35 AM',
-    },
-    {
-      id: '4',
-      sender: 'faculty',
-      senderName: 'You',
-      message: 'I\'ll send an announcement today with the updated deadline',
-      timestamp: '10:36 AM',
-    },
-  ]);
-
-  const [inputMessage, setInputMessage] = useState('');
+  const { chatId: routeChatId } = useLocalSearchParams();
   const flatListRef = useRef(null);
 
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [currentUser, setCurrentUser] = useState(null);
+  const [roleType, setRoleType] = useState("unknown");
+  const [chats, setChats] = useState([]);
+  const [unreadByChat, setUnreadByChat] = useState({});
+  const [activeChatId, setActiveChatId] = useState("");
+  const [messages, setMessages] = useState([]);
+  const [inputMessage, setInputMessage] = useState("");
+
   useEffect(() => {
-    // Scroll to bottom when messages change
-    flatListRef.current?.scrollToEnd({ animated: true });
-  }, [messages]);
+    let mounted = true;
 
-  const handleSendMessage = () => {
-    if (!inputMessage.trim()) return;
+    const init = async () => {
+      try {
+        const uid = auth.currentUser?.uid;
+        if (!uid) {
+          if (mounted) {
+            setError("Please login again to access chat.");
+            setLoading(false);
+          }
+          return;
+        }
 
-    const newMessage = {
-      id: String(Date.now()),
-      sender: 'faculty',
-      senderName: 'You',
-      message: inputMessage.trim(),
-      timestamp: new Date().toLocaleTimeString('en-US', {
-        hour: '2-digit',
-        minute: '2-digit',
-      }),
+        const profile = await getUserProfile(uid);
+        if (!profile) {
+          if (mounted) {
+            setError("User profile not found.");
+            setLoading(false);
+          }
+          return;
+        }
+
+        const current = { id: uid, ...profile };
+        const role = getRoleType(current);
+
+        if (role === "faculty") {
+          await bootstrapFacultyChats(uid);
+        } else if (role === "rep") {
+          await bootstrapRepChats(uid);
+        }
+
+        if (!mounted) return;
+
+        setCurrentUser(current);
+        setRoleType(role);
+        setLoading(false);
+      } catch (e) {
+        if (!mounted) return;
+        setError("Failed to initialize chat.");
+        setLoading(false);
+      }
     };
 
-    setMessages([...messages, newMessage]);
-    setInputMessage('');
+    init();
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!currentUser?.id) return () => {};
+
+    const unsubChats = subscribeUserChats(currentUser.id, (items) => {
+      const visible = items.filter((chat) => {
+        if (roleType === "faculty") return chat.facultyId === currentUser.id;
+        if (roleType === "rep") return chat.repId === currentUser.id;
+        return false;
+      });
+      setChats(visible);
+    });
+
+    const unsubUnread = subscribeUnreadByChat(currentUser.id, (counts) => {
+      setUnreadByChat(counts || {});
+    });
+
+    return () => {
+      unsubChats();
+      unsubUnread();
+    };
+  }, [currentUser?.id, roleType]);
+
+  useEffect(() => {
+    if (!currentUser?.id || !routeChatId) return;
+
+    const setRouteChat = async () => {
+      const allowed = await canAccessChat(currentUser.id, routeChatId);
+      if (allowed) {
+        setActiveChatId(routeChatId);
+      }
+    };
+
+    setRouteChat();
+  }, [routeChatId, currentUser?.id]);
+
+  useEffect(() => {
+    if (!activeChatId) {
+      setMessages([]);
+      return () => {};
+    }
+
+    const unsubMessages = subscribeChatMessages(activeChatId, (items) => {
+      setMessages(items);
+    });
+
+    return () => {
+      unsubMessages();
+    };
+  }, [activeChatId]);
+
+  useEffect(() => {
+    if (!activeChatId || !currentUser?.id || messages.length === 0) return;
+
+    markChatAsSeen(activeChatId, currentUser.id);
+  }, [activeChatId, currentUser?.id, messages]);
+
+  useEffect(() => {
+    if (messages.length === 0) return;
+    setTimeout(() => {
+      flatListRef.current?.scrollToEnd({ animated: true });
+    }, 30);
+  }, [messages]);
+
+  const activeChat = useMemo(
+    () => chats.find((item) => item.id === activeChatId) || null,
+    [activeChatId, chats],
+  );
+
+  const getChatDisplayTitle = (chat) => {
+    if (!chat) return "Chat";
+    return roleType === "faculty"
+      ? chat.repName || "Representative"
+      : chat.facultyName || "Faculty";
   };
 
-  const renderMessageItem = ({ item }) => {
-    const isFromFaculty = item.sender === 'faculty';
+  const getChatDisplaySubtitle = (chat) => {
+    if (!chat) return "";
+
+    if (roleType === "faculty") {
+      const yearLabel = chat.year ? `Year ${chat.year}` : "Year";
+      const repType = chat.repType || "CR";
+      return `${yearLabel} • ${repType}`;
+    }
+
+    const subject =
+      Array.isArray(chat.subjectNames) && chat.subjectNames.length > 0
+        ? chat.subjectNames[0]
+        : "Subject";
+    const yearLabel = chat.year ? `Year ${chat.year}` : "Year";
+    return `${subject} • ${yearLabel}`;
+  };
+
+  const handleOpenChat = async (chat) => {
+    if (!currentUser?.id || !chat?.id) return;
+
+    const allowed = await canAccessChat(currentUser.id, chat.id);
+    if (!allowed) {
+      setError("Access denied for this chat.");
+      return;
+    }
+
+    setError("");
+    setActiveChatId(chat.id);
+  };
+
+  const handleSendMessage = async () => {
+    if (!activeChatId || !currentUser?.id || !inputMessage.trim()) return;
+
+    const content = inputMessage.trim();
+    setInputMessage("");
+
+    try {
+      await sendChatMessage({
+        chatId: activeChatId,
+        senderId: currentUser.id,
+        text: content,
+      });
+    } catch (e) {
+      setInputMessage(content);
+      setError("Failed to send message.");
+    }
+  };
+
+  const renderChatItem = ({ item }) => {
+    const unread = unreadByChat[item.id] || 0;
+
+    return (
+      <TouchableOpacity
+        style={styles.chatRow}
+        onPress={() => handleOpenChat(item)}
+      >
+        <View style={styles.avatarCircle}>
+          <Text style={styles.avatarText}>
+            {(getChatDisplayTitle(item)[0] || "C").toUpperCase()}
+          </Text>
+        </View>
+
+        <View style={styles.chatRowBody}>
+          <View style={styles.chatRowTop}>
+            <Text style={styles.chatTitle}>{getChatDisplayTitle(item)}</Text>
+            <Text style={styles.chatTime}>
+              {formatTimestamp(item.lastMessageTime || item.updatedAt)}
+            </Text>
+          </View>
+          <Text style={styles.chatSubtitle}>
+            {getChatDisplaySubtitle(item)}
+          </Text>
+          <Text numberOfLines={1} style={styles.chatLastMessage}>
+            {item.lastMessage || "Start conversation"}
+          </Text>
+        </View>
+
+        {unread > 0 && (
+          <View style={styles.unreadBadge}>
+            <Text style={styles.unreadBadgeText}>
+              {unread > 99 ? "99+" : unread}
+            </Text>
+          </View>
+        )}
+      </TouchableOpacity>
+    );
+  };
+
+  const renderMessage = ({ item }) => {
+    const isMine = item.senderId === currentUser?.id;
 
     return (
       <View
         style={[
           styles.messageContainer,
-          isFromFaculty && styles.messageContainerRight,
+          isMine ? styles.messageRight : styles.messageLeft,
         ]}
       >
         <View
           style={[
             styles.messageBubble,
-            isFromFaculty && styles.messageBubbleRight,
+            isMine ? styles.messageBubbleRight : styles.messageBubbleLeft,
           ]}
         >
-          <Text
-            style={[
-              styles.messageText,
-              isFromFaculty && styles.messageTextRight,
-            ]}
-          >
-            {item.message}
+          <Text style={[styles.messageText, isMine && styles.messageTextRight]}>
+            {item.text}
           </Text>
-          <Text
-            style={[
-              styles.messageTime,
-              isFromFaculty && styles.messageTimeRight,
-            ]}
-          >
-            {item.timestamp}
+          <Text style={[styles.messageTime, isMine && styles.messageTimeRight]}>
+            {formatTimestamp(item.timestamp)}
           </Text>
         </View>
       </View>
     );
   };
 
+  if (loading) {
+    return (
+      <SafeAreaView style={styles.loadingWrap}>
+        <ActivityIndicator size="large" color="#25d366" />
+        <Text style={styles.loadingText}>Loading chats...</Text>
+      </SafeAreaView>
+    );
+  }
+
+  const showingChat = !!activeChat;
+
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()}>
-          <Ionicons name="chevron-back" size={24} color="#2c3e50" />
-        </TouchableOpacity>
-        <View style={styles.headerContent}>
-          <Text style={styles.headerTitle}>Rahul Kumar</Text>
-          <Text style={styles.headerSubtitle}>Class Representative - {year}</Text>
+        {showingChat ? (
+          <TouchableOpacity onPress={() => setActiveChatId("")}>
+            <Ionicons name="chevron-back" size={24} color="#1f2d3d" />
+          </TouchableOpacity>
+        ) : (
+          <TouchableOpacity onPress={() => navigation.goBack()}>
+            <Ionicons name="chevron-back" size={24} color="#1f2d3d" />
+          </TouchableOpacity>
+        )}
+
+        <View style={styles.headerTextWrap}>
+          <Text style={styles.headerTitle}>
+            {showingChat
+              ? getChatDisplayTitle(activeChat)
+              : "Faculty ↔ Rep Chat"}
+          </Text>
+          <Text style={styles.headerSubtitle}>
+            {showingChat
+              ? getChatDisplaySubtitle(activeChat)
+              : roleType === "faculty"
+                ? "Your linked year reps"
+                : "Your teaching faculty"}
+          </Text>
         </View>
-        <TouchableOpacity style={styles.infoButton}>
-          <Ionicons name="information-circle" size={24} color="#3498db" />
-        </TouchableOpacity>
       </View>
 
-      <View style={styles.classInfoBar}>
-        <Ionicons name="people" size={14} color="#3498db" />
-        <Text style={styles.classInfoText}>{year} - Class {classId}</Text>
-      </View>
+      {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
-      <FlatList
-        ref={flatListRef}
-        data={messages}
-        renderItem={renderMessageItem}
-        keyExtractor={item => item.id}
-        contentContainerStyle={styles.messagesList}
-        onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: true })}
-      />
-
-      <View style={styles.inputContainer}>
-        <TextInput
-          style={styles.input}
-          placeholder="Type a message..."
-          value={inputMessage}
-          onChangeText={setInputMessage}
-          placeholderTextColor="#bdc3c7"
-          multiline={true}
-          maxLength={500}
+      {!showingChat ? (
+        <FlatList
+          data={chats}
+          renderItem={renderChatItem}
+          keyExtractor={(item) => item.id}
+          contentContainerStyle={styles.chatListContainer}
+          ListEmptyComponent={
+            <Text style={styles.emptyStateText}>
+              No chats available for your assigned department/year.
+            </Text>
+          }
         />
-        <TouchableOpacity
-          style={[styles.sendButton, !inputMessage.trim() && styles.sendButtonDisabled]}
-          onPress={handleSendMessage}
-          disabled={!inputMessage.trim()}
+      ) : (
+        <KeyboardAvoidingView
+          style={styles.chatPane}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          keyboardVerticalOffset={Platform.OS === "ios" ? 100 : 0}
         >
-          <Ionicons name="send" size={18} color="#ffffff" />
-        </TouchableOpacity>
-      </View>
+          <FlatList
+            ref={flatListRef}
+            data={messages}
+            renderItem={renderMessage}
+            keyExtractor={(item) => item.id}
+            contentContainerStyle={styles.messagesContainer}
+          />
+
+          <View style={styles.inputWrap}>
+            <TextInput
+              style={styles.input}
+              value={inputMessage}
+              onChangeText={setInputMessage}
+              placeholder="Type a message..."
+              placeholderTextColor="#94a3b8"
+              multiline
+              maxLength={1000}
+            />
+            <TouchableOpacity
+              style={[
+                styles.sendBtn,
+                !inputMessage.trim() && styles.sendBtnDisabled,
+              ]}
+              disabled={!inputMessage.trim()}
+              onPress={handleSendMessage}
+            >
+              <Ionicons name="send" size={18} color="#ffffff" />
+            </TouchableOpacity>
+          </View>
+        </KeyboardAvoidingView>
+      )}
     </SafeAreaView>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
+  container: { flex: 1, backgroundColor: "#f1f5f9" },
+  loadingWrap: {
     flex: 1,
-    backgroundColor: '#f8f9fa',
+    justifyContent: "center",
+    alignItems: "center",
+    backgroundColor: "#f1f5f9",
   },
+  loadingText: { marginTop: 10, color: "#475569" },
   header: {
-    backgroundColor: '#ffffff',
+    backgroundColor: "#ffffff",
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 14,
     paddingVertical: 12,
-    paddingHorizontal: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
+    borderBottomColor: "#e2e8f0",
     borderBottomWidth: 1,
-    borderBottomColor: '#ecf0f1',
   },
-  headerContent: {
-    flex: 1,
-    marginLeft: 12,
+  headerTextWrap: { marginLeft: 10, flex: 1 },
+  headerTitle: { fontSize: 16, fontWeight: "700", color: "#1f2937" },
+  headerSubtitle: { fontSize: 12, color: "#64748b", marginTop: 2 },
+  errorText: {
+    color: "#ef4444",
+    fontSize: 12,
+    paddingHorizontal: 14,
+    paddingTop: 8,
   },
-  headerTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#2c3e50',
-  },
-  headerSubtitle: {
-    fontSize: 11,
-    color: '#7f8c8d',
-    marginTop: 2,
-  },
-  infoButton: {
-    paddingHorizontal: 8,
-  },
-  classInfoBar: {
-    backgroundColor: '#d6eaf8',
-    paddingVertical: 8,
-    paddingHorizontal: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  classInfoText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#2c3e50',
-    marginLeft: 6,
-  },
-  messagesList: {
-    paddingHorizontal: 12,
+  chatListContainer: { paddingVertical: 8 },
+  chatRow: {
+    backgroundColor: "#ffffff",
+    flexDirection: "row",
+    alignItems: "center",
     paddingVertical: 12,
-  },
-  messageContainer: {
-    flexDirection: 'row',
-    justifyContent: 'flex-start',
-    marginBottom: 8,
-  },
-  messageContainerRight: {
-    justifyContent: 'flex-end',
-  },
-  messageBubble: {
-    maxWidth: '80%',
-    backgroundColor: '#ecf0f1',
-    borderRadius: 12,
-    paddingVertical: 8,
     paddingHorizontal: 12,
+    borderBottomColor: "#eef2f7",
+    borderBottomWidth: 1,
   },
-  messageBubbleRight: {
-    backgroundColor: '#3498db',
+  avatarCircle: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: "#c7f9d4",
+    justifyContent: "center",
+    alignItems: "center",
+    marginRight: 10,
   },
-  messageText: {
-    fontSize: 13,
-    color: '#2c3e50',
+  avatarText: { color: "#0f5132", fontWeight: "700" },
+  chatRowBody: { flex: 1 },
+  chatRowTop: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
   },
-  messageTextRight: {
-    color: '#ffffff',
+  chatTitle: { fontSize: 14, fontWeight: "700", color: "#1f2937" },
+  chatTime: { fontSize: 10, color: "#64748b" },
+  chatSubtitle: { fontSize: 11, color: "#64748b", marginTop: 2 },
+  chatLastMessage: { fontSize: 12, color: "#334155", marginTop: 3 },
+  unreadBadge: {
+    minWidth: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: "#22c55e",
+    justifyContent: "center",
+    alignItems: "center",
+    paddingHorizontal: 5,
+    marginLeft: 8,
   },
+  unreadBadgeText: { color: "#ffffff", fontSize: 10, fontWeight: "700" },
+  emptyStateText: {
+    textAlign: "center",
+    color: "#64748b",
+    marginTop: 24,
+    paddingHorizontal: 20,
+  },
+  chatPane: { flex: 1 },
+  messagesContainer: { paddingHorizontal: 10, paddingVertical: 12 },
+  messageContainer: { marginBottom: 8, flexDirection: "row" },
+  messageLeft: { justifyContent: "flex-start" },
+  messageRight: { justifyContent: "flex-end" },
+  messageBubble: {
+    maxWidth: "82%",
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  messageBubbleLeft: { backgroundColor: "#e5e7eb" },
+  messageBubbleRight: { backgroundColor: "#25d366" },
+  messageText: { color: "#111827", fontSize: 13 },
+  messageTextRight: { color: "#ffffff" },
   messageTime: {
     fontSize: 9,
-    color: '#7f8c8d',
+    color: "#6b7280",
     marginTop: 4,
+    textAlign: "right",
   },
-  messageTimeRight: {
-    color: '#ecf0f1',
-  },
-  inputContainer: {
-    backgroundColor: '#ffffff',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    flexDirection: 'row',
-    alignItems: 'flex-end',
+  messageTimeRight: { color: "#d1fae5" },
+  inputWrap: {
+    borderTopColor: "#e2e8f0",
     borderTopWidth: 1,
-    borderTopColor: '#ecf0f1',
+    backgroundColor: "#ffffff",
+    flexDirection: "row",
+    alignItems: "flex-end",
+    paddingHorizontal: 10,
+    paddingVertical: 8,
   },
   input: {
     flex: 1,
-    backgroundColor: '#f8f9fa',
+    backgroundColor: "#f8fafc",
     borderWidth: 1,
-    borderColor: '#ecf0f1',
+    borderColor: "#e2e8f0",
     borderRadius: 20,
-    paddingVertical: 8,
     paddingHorizontal: 12,
+    paddingVertical: 8,
     marginRight: 8,
-    fontSize: 12,
     maxHeight: 100,
-    color: '#2c3e50',
+    color: "#0f172a",
+    fontSize: 13,
   },
-  sendButton: {
-    backgroundColor: '#3498db',
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    justifyContent: 'center',
-    alignItems: 'center',
+  sendBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: "#22c55e",
+    justifyContent: "center",
+    alignItems: "center",
   },
-  sendButtonDisabled: {
-    backgroundColor: '#bdc3c7',
+  sendBtnDisabled: {
+    backgroundColor: "#94a3b8",
   },
 });
 

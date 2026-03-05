@@ -1336,8 +1336,8 @@ const TimetableScreen = () => {
       });
     }
 
-    setStartTime(timeSlot.startTime);
-    setEndTime(timeSlot.endTime);
+    setStartTime(slot.timeSlot?.startTime || "");
+    setEndTime(slot.timeSlot?.endTime || "");
     setShowEditModal(true);
 
     // Keep internalChange true long enough for re-renders to settle

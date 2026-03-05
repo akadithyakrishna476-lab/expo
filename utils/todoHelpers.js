@@ -1,5 +1,12 @@
-import { collection, doc, getDocs, onSnapshot, query, where } from 'firebase/firestore';
-import { db } from '../firebase/firebaseConfig';
+import {
+    collection,
+    doc,
+    getDocs,
+    onSnapshot,
+    query,
+    where,
+} from "firebase/firestore";
+import { db } from "../firebase/firebaseConfig";
 
 /**
  * Resolves department code to standardized short form
@@ -7,58 +14,64 @@ import { db } from '../firebase/firebaseConfig';
  * @returns {string} Standardized department code
  */
 // Helper to normalize strings for comparison
-const normalizeStr = (str) => (str || '').toString().toUpperCase().trim();
+const normalizeStr = (str) => (str || "").toString().toUpperCase().trim();
+const normalizeYear = (value) =>
+  (value || "")
+    .toString()
+    .replace(/[^0-9]/g, "")
+    .trim();
 
 // Map of standard department names/codes
 const DEPT_MAP = {
-    'IT': 'IT',
-    'INFORMATION TECHNOLOGY': 'IT',
-    'INFORMATION TECH': 'IT',
-    'CSE': 'CSE',
-    'COMPUTER SCIENCE': 'CSE',
-    'COMPUTER SCIENCE AND ENGINEERING': 'CSE',
-    'CS': 'CSE',
-    'ECE': 'ECE',
-    'ELECTRONICS AND COMMUNICATION': 'ECE',
-    'ELECTRONICS & COMMUNICATION': 'ECE',
-    'EEE': 'EEE',
-    'ELECTRICAL AND ELECTRONICS': 'EEE',
-    'ELECTRICAL & ELECTRONICS': 'EEE',
-    'MECH': 'MECH',
-    'MECHANICAL': 'MECH',
-    'MECHANICAL ENGINEERING': 'MECH',
-    'CIVIL': 'CIVIL',
-    'CIVIL ENGINEERING': 'CIVIL',
-    'AIDS': 'AIDS',
-    'AI & DS': 'AIDS',
-    'ARTIFICIAL INTELLIGENCE': 'AIDS'
+  IT: "IT",
+  "INFORMATION TECHNOLOGY": "IT",
+  "INFORMATION TECH": "IT",
+  CSE: "CSE",
+  "COMPUTER SCIENCE": "CSE",
+  "COMPUTER SCIENCE AND ENGINEERING": "CSE",
+  CS: "CSE",
+  ECE: "ECE",
+  "ELECTRONICS AND COMMUNICATION": "ECE",
+  "ELECTRONICS & COMMUNICATION": "ECE",
+  EEE: "EEE",
+  "ELECTRICAL AND ELECTRONICS": "EEE",
+  "ELECTRICAL & ELECTRONICS": "EEE",
+  MECH: "MECH",
+  MECHANICAL: "MECH",
+  "MECHANICAL ENGINEERING": "MECH",
+  CIVIL: "CIVIL",
+  "CIVIL ENGINEERING": "CIVIL",
+  AIDS: "AIDS",
+  "AI & DS": "AIDS",
+  "ARTIFICIAL INTELLIGENCE": "AIDS",
 };
 
-export const resolveDeptCode = (departmentId, departmentName = '') => {
-    // 1. Try resolving from ID first
-    const normId = normalizeStr(departmentId);
+export const resolveDeptCode = (departmentId, departmentName = "") => {
+  // 1. Try resolving from ID first
+  const normId = normalizeStr(departmentId);
 
-    // Check exact matches or map keys
-    if (DEPT_MAP[normId]) return DEPT_MAP[normId];
+  // Check exact matches or map keys
+  if (DEPT_MAP[normId]) return DEPT_MAP[normId];
 
-    // Check if ID contains standard code (e.g. "DEPARTMENT_IT")
-    for (const code of Object.values(DEPT_MAP)) {
-        if (normId === code || normId.includes(`_${code}`) || normId === code) return code;
-    }
+  // Check if ID contains standard code (e.g. "DEPARTMENT_IT")
+  for (const code of Object.values(DEPT_MAP)) {
+    if (normId === code || normId.includes(`_${code}`) || normId === code)
+      return code;
+  }
 
-    // 2. If ID resolution failed (e.g. UUID), try resolving from Name
-    const normName = normalizeStr(departmentName);
+  // 2. If ID resolution failed (e.g. UUID), try resolving from Name
+  const normName = normalizeStr(departmentName);
 
-    if (DEPT_MAP[normName]) return DEPT_MAP[normName];
+  if (DEPT_MAP[normName]) return DEPT_MAP[normName];
 
-    // Fuzzy match name
-    for (const [key, value] of Object.entries(DEPT_MAP)) {
-        if (normName.includes(key)) return value;
-    }
+  // Fuzzy match name
+  for (const [key, value] of Object.entries(DEPT_MAP)) {
+    if (normName.includes(key)) return value;
+  }
 
-    // 3. Fallback: Return ID if it exists and looks like a code (short). 
-    // If it's a UUID (long), we prefer to return it as is if we couldn't resolve name.
-    return departmentId || 'UNKNOWN';
+  // 3. Fallback: Return ID if it exists and looks like a code (short).
+  // If it's a UUID (long), we prefer to return it as is if we couldn't resolve name.
+  return departmentId || "UNKNOWN";
 };
 
 /**
@@ -69,15 +82,18 @@ export const resolveDeptCode = (departmentId, departmentName = '') => {
  * @returns {string} Collection path (e.g., 'todo/IT/2024')
  */
 export const buildTodoCollectionPath = (department, joiningYear) => {
-    if (!department || !joiningYear) {
-        console.warn('[TodoHelpers] Missing department or joiningYear', { department, joiningYear });
-        return null;
-    }
+  if (!department || !joiningYear) {
+    console.warn("[TodoHelpers] Missing department or joiningYear", {
+      department,
+      joiningYear,
+    });
+    return null;
+  }
 
-    const deptCode = resolveDeptCode(department);
-    const year = joiningYear.toString().trim();
+  const deptCode = resolveDeptCode(department);
+  const year = joiningYear.toString().trim();
 
-    return `todo/${deptCode}/${year}`;
+  return `todo/${deptCode}/${year}`;
 };
 
 /**
@@ -86,8 +102,8 @@ export const buildTodoCollectionPath = (department, joiningYear) => {
  * @returns {boolean} True if faculty is a Staff Advisor
  */
 export const validateStaffAdvisorAccess = (facultyData) => {
-    if (!facultyData) return false;
-    return !!facultyData.isStaffAdvisor;
+  if (!facultyData) return false;
+  return !!facultyData.isStaffAdvisor;
 };
 
 /**
@@ -98,14 +114,14 @@ export const validateStaffAdvisorAccess = (facultyData) => {
  * @returns {CollectionReference|null} Firestore collection reference or null
  */
 export const getTodoCollectionRef = (department, joiningYear) => {
-    const collectionPath = buildTodoCollectionPath(department, joiningYear);
-    if (!collectionPath) return null;
+  const collectionPath = buildTodoCollectionPath(department, joiningYear);
+  if (!collectionPath) return null;
 
-    // Split path and build nested collection reference
-    const [mainCollection, dept, year] = collectionPath.split('/');
+  // Split path and build nested collection reference
+  const [mainCollection, dept, year] = collectionPath.split("/");
 
-    // Return collection reference: collection(db, 'todo', dept, year)
-    return collection(db, mainCollection, dept, year);
+  // Return collection reference: collection(db, 'todo', dept, year)
+  return collection(db, mainCollection, dept, year);
 };
 
 /**
@@ -117,13 +133,13 @@ export const getTodoCollectionRef = (department, joiningYear) => {
  * @returns {DocumentReference|null} Firestore document reference or null
  */
 export const getTodoDocRef = (department, joiningYear, todoId) => {
-    const collectionPath = buildTodoCollectionPath(department, joiningYear);
-    if (!collectionPath || !todoId) return null;
+  const collectionPath = buildTodoCollectionPath(department, joiningYear);
+  if (!collectionPath || !todoId) return null;
 
-    const [mainCollection, dept, year] = collectionPath.split('/');
+  const [mainCollection, dept, year] = collectionPath.split("/");
 
-    // Return document reference: doc(db, mainCollection, dept, year, todoId)
-    return doc(db, mainCollection, dept, year, todoId);
+  // Return document reference: doc(db, mainCollection, dept, year, todoId)
+  return doc(db, mainCollection, dept, year, todoId);
 };
 
 /**
@@ -140,11 +156,11 @@ export const getTodoDocRef = (department, joiningYear, todoId) => {
  * @returns {CollectionReference|null} Firestore collection reference or null
  */
 export const getDueListCollectionRef = (department, joiningYear) => {
-    const deptCode = resolveDeptCode(department);
-    const year = joiningYear?.toString().trim();
-    if (!deptCode || !year) return null;
+  const deptCode = resolveDeptCode(department);
+  const year = joiningYear?.toString().trim();
+  if (!deptCode || !year) return null;
 
-    return collection(db, 'dueList', deptCode, year);
+  return collection(db, "dueList", deptCode, year);
 };
 
 /**
@@ -156,11 +172,11 @@ export const getDueListCollectionRef = (department, joiningYear) => {
  * @returns {DocumentReference|null} Firestore document reference or null
  */
 export const getDueListDocRef = (department, joiningYear, dueId) => {
-    const deptCode = resolveDeptCode(department);
-    const year = joiningYear?.toString().trim();
-    if (!deptCode || !year || !dueId) return null;
+  const deptCode = resolveDeptCode(department);
+  const year = joiningYear?.toString().trim();
+  if (!deptCode || !year || !dueId) return null;
 
-    return doc(db, 'dueList', deptCode, year, dueId);
+  return doc(db, "dueList", deptCode, year, dueId);
 };
 
 /**
@@ -172,23 +188,24 @@ export const getDueListDocRef = (department, joiningYear, dueId) => {
  * @returns {CollectionReference|null} Firestore collection reference or null
  */
 export const getDueStudentsCollectionRef = (department, joiningYear, dueId) => {
-    const deptCode = resolveDeptCode(department);
-    const year = joiningYear?.toString().trim();
-    if (!deptCode || !year || !dueId) return null;
+  const deptCode = resolveDeptCode(department);
+  const year = joiningYear?.toString().trim();
+  if (!deptCode || !year || !dueId) return null;
 
-    return collection(db, 'dueList', deptCode, year, dueId, 'students');
+  return collection(db, "dueList", deptCode, year, dueId, "students");
 };
 
 export const buildStaffAdvisorsArray = (advisorData, facultyId) => {
-    const advisors = [];
+  const advisors = [];
 
-    // Add current faculty
-    advisors.push({
-        facultyId: facultyId,
-        facultyName: advisorData?.name || advisorData?.facultyName || 'Staff Advisor'
-    });
+  // Add current faculty
+  advisors.push({
+    facultyId: facultyId,
+    facultyName:
+      advisorData?.name || advisorData?.facultyName || "Staff Advisor",
+  });
 
-    return advisors;
+  return advisors;
 };
 
 /**
@@ -199,46 +216,57 @@ export const buildStaffAdvisorsArray = (advisorData, facultyId) => {
  * @param {string} departmentName - Fallback department name
  * @returns {Promise<Array>} List of advisor objects {id, name}
  */
-export const getBatchAdvisors = async (joiningYear, department, currentUserId, departmentName = '') => {
-    if (!joiningYear) return [];
+export const getBatchAdvisors = async (
+  joiningYear,
+  department,
+  currentUserId,
+  departmentName = "",
+) => {
+  if (!joiningYear) return [];
 
-    try {
-        const targetYearStr = joiningYear.toString().replace(/[^0-9]/g, '');
-        const targetYearNum = parseInt(targetYearStr, 10);
-        const targetDeptCode = resolveDeptCode(department, departmentName);
+  try {
+    const targetYearStr = normalizeYear(joiningYear);
+    const targetYearNum = parseInt(targetYearStr, 10);
+    const targetDeptCode = resolveDeptCode(department, departmentName);
 
-        // Fetch from staffAdvisors - Filtered by department and year
-        const saRef = collection(db, 'staffAdvisors');
-        const snapshot = await getDocs(saRef);
+    // Fetch from staffAdvisors - Filtered by department and year
+    const saRef = collection(db, "staffAdvisors");
+    const snapshot = await getDocs(saRef);
 
-        const advisors = [];
-        snapshot.forEach(docSnap => {
-            const d = docSnap.data();
+    const advisors = [];
+    snapshot.forEach((docSnap) => {
+      const d = docSnap.data();
 
-            // Match joiningYear
-            const dYearRaw = (d.joiningYear || d.advisorJoiningYear || '').toString().replace(/[^0-9]/g, '');
-            const dYearNum = parseInt(dYearRaw, 10);
-            if (isNaN(dYearNum) || dYearNum !== targetYearNum) return;
+      // Match joiningYear
+      const dYearRaw = normalizeYear(
+        d.joiningYear || d.advisorJoiningYear || "",
+      );
+      const dYearNum = parseInt(dYearRaw, 10);
+      if (isNaN(dYearNum) || dYearNum !== targetYearNum) return;
 
-            // Match Department
-            const dDeptRaw = d.departmentId || d.departmentCode || d.department || '';
-            const dDept = resolveDeptCode(dDeptRaw, d.departmentName || '');
+      // Match Department
+      const dDeptRaw = d.departmentId || d.departmentCode || d.department || "";
+      const dDept = resolveDeptCode(dDeptRaw, d.departmentName || "");
 
-            if (dDept === targetDeptCode) {
-                advisors.push({
-                    id: docSnap.id,
-                    name: d.advisorName || d.name || 'Staff Advisor',
-                    email: d.email || ''
-                });
-            }
+      if (dDept === targetDeptCode) {
+        const advisorUid = d.advisorId || d.facultyId || docSnap.id;
+        advisors.push({
+          id: docSnap.id,
+          advisorId: advisorUid,
+          name: d.advisorName || d.name || "Staff Advisor",
+          email: d.email || "",
         });
+      }
+    });
 
-        console.log(`[getBatchAdvisors] Found ${advisors.length} advisors for batch: Year=${targetYearStr}, Dept=${targetDeptCode}`);
-        return advisors;
-    } catch (error) {
-        console.error('[TodoHelpers] Error fetching batch advisors:', error);
-        return [];
-    }
+    console.log(
+      `[getBatchAdvisors] Found ${advisors.length} advisors for batch: Year=${targetYearStr}, Dept=${targetDeptCode}`,
+    );
+    return advisors;
+  } catch (error) {
+    console.error("[TodoHelpers] Error fetching batch advisors:", error);
+    return [];
+  }
 };
 
 /**
@@ -249,52 +277,356 @@ export const getBatchAdvisors = async (joiningYear, department, currentUserId, d
  * @returns {Function} Unsubscribe function
  */
 export const getBatchRepsListener = (departmentId, joiningYear, callback) => {
-    const deptCode = resolveDeptCode(departmentId);
-    const targetYearStr = joiningYear?.toString().trim();
+  const deptCode = resolveDeptCode(departmentId);
+  const targetYearStr = joiningYear?.toString().trim();
 
-    if (!deptCode || !targetYearStr) {
-        console.warn('[TodoHelpers] Missing dept or year for reps listener');
-        return () => { };
-    }
+  if (!deptCode || !targetYearStr) {
+    console.warn("[TodoHelpers] Missing dept or year for reps listener");
+    return () => {};
+  }
 
-    // Instead of collectionGroup (which requires indexes), we listen to the 4 fixed year buckets
-    const yearBuckets = ['year_1', 'year_2', 'year_3', 'year_4'];
-    let allRepsMap = {}; // Cache results by bucket to aggregate properly
+  // Instead of collectionGroup (which requires indexes), we listen to the 4 fixed year buckets
+  const yearBuckets = ["year_1", "year_2", "year_3", "year_4"];
+  let allRepsMap = {}; // Cache results by bucket to aggregate properly
 
-    const unsubs = yearBuckets.map(bucket => {
-        const path = `classrepresentative/${bucket}/department_${deptCode}`;
-        const q = query(collection(db, path), where('active', '==', true));
+  const unsubs = yearBuckets.map((bucket) => {
+    const path = `classrepresentative/${bucket}/department_${deptCode}`;
+    const q = query(collection(db, path), where("active", "==", true));
 
-        return onSnapshot(q, (snapshot) => {
-            // Filter by joiningYear in client to avoid composite index requirements
-            const filteredReps = snapshot.docs
-                .map(doc => ({
-                    id: doc.id,
-                    ...doc.data(),
-                    repId: doc.data().authUid || doc.data().userId || doc.data().uid || doc.id
-                }))
-                .filter(rep => {
-                    const repYear = (rep.joiningYear || '').toString().trim();
-                    // Match either the 4-digit year (2023) or the bucket string if legacy
-                    return repYear === targetYearStr || repYear === bucket;
-                });
+    return onSnapshot(
+      q,
+      (snapshot) => {
+        // Filter by joiningYear in client to avoid composite index requirements
+        const filteredReps = snapshot.docs
+          .map((doc) => ({
+            id: doc.id,
+            ...doc.data(),
+            repId:
+              doc.data().authUid ||
+              doc.data().userId ||
+              doc.data().uid ||
+              doc.id,
+          }))
+          .filter((rep) => {
+            const repYear = (rep.joiningYear || "").toString().trim();
+            // Match either the 4-digit year (2023) or the bucket string if legacy
+            return repYear === targetYearStr || repYear === bucket;
+          });
 
-            allRepsMap[bucket] = filteredReps;
+        allRepsMap[bucket] = filteredReps;
 
-            // Aggregate all buckets and fire callback
-            const aggregated = Object.values(allRepsMap).flat();
-            callback(aggregated);
-        }, (error) => {
-            // Some buckets might not exist yet, ignore those errors
-            if (error.code !== 'permission-denied' && error.code !== 'not-found') {
-                console.warn(`[TodoHelpers] Reps listener error for ${bucket}:`, error.message);
-            }
-        });
+        // Aggregate all buckets and fire callback
+        const aggregated = Object.values(allRepsMap).flat();
+        callback(aggregated);
+      },
+      (error) => {
+        // Some buckets might not exist yet, ignore those errors
+        if (error.code !== "permission-denied" && error.code !== "not-found") {
+          console.warn(
+            `[TodoHelpers] Reps listener error for ${bucket}:`,
+            error.message,
+          );
+        }
+      },
+    );
+  });
+
+  return () => {
+    unsubs.forEach((unsub) => unsub());
+  };
+};
+
+/**
+ * Real-time listener for reps linked to a specific advisor (source of truth: users.advisorId)
+ * @param {string} advisorId - Staff advisor UID
+ * @param {Function} callback - Receives linked reps array
+ * @returns {Function} Unsubscribe function
+ */
+export const getAdvisorRepsListener = (
+  advisorId,
+  departmentId,
+  joiningYear,
+  callback,
+) => {
+  if (!advisorId) {
+    console.warn(
+      "[TodoHelpers] Missing advisorId for advisor-based reps listener",
+    );
+    callback([]);
+    return () => {};
+  }
+
+  const deptCode = resolveDeptCode(departmentId || "");
+  const targetYear = normalizeYear(joiningYear);
+  const liveData = {
+    users: [],
+    classrepresentative: [],
+  };
+
+  const emit = () => {
+    const merged = new Map();
+
+    liveData.users.forEach((rep) => {
+      const key = rep.repId || rep.id || rep.email;
+      if (!key) return;
+      merged.set(key, {
+        ...rep,
+        repName: rep.repName || rep.name,
+      });
     });
 
-    return () => {
-        unsubs.forEach(unsub => unsub());
-    };
+    liveData.classrepresentative.forEach((rep) => {
+      const key = rep.repId || rep.uid || rep.email || rep.id;
+      if (!key) return;
+      const prev = merged.get(key) || {};
+      merged.set(key, {
+        ...rep,
+        ...prev,
+        repName: prev.repName || rep.repName || rep.name,
+      });
+    });
+
+    callback(Array.from(merged.values()));
+  };
+
+  const usersRef = collection(db, "users");
+  const q = query(usersRef, where("advisorId", "==", advisorId));
+
+  const unsubs = [];
+
+  unsubs.push(
+    onSnapshot(
+      q,
+      (snapshot) => {
+        const reps = snapshot.docs
+          .map((docSnap) => ({
+            id: docSnap.id,
+            ...docSnap.data(),
+            repId: docSnap.id,
+          }))
+          .filter(
+            (user) =>
+              user.isRepresentative ||
+              user.isCR ||
+              ["cr", "rep", "representative"].includes(
+                (user.role || "").toLowerCase(),
+              ),
+          );
+
+        liveData.users = reps;
+        emit();
+      },
+      (error) => {
+        console.warn(
+          "[TodoHelpers] Advisor reps listener error:",
+          error.message,
+        );
+        liveData.users = [];
+        emit();
+      },
+    ),
+  );
+
+  if (deptCode) {
+    const yearBuckets = ["year_1", "year_2", "year_3", "year_4"];
+    const crResultsByBucket = {};
+
+    yearBuckets.forEach((bucket) => {
+      const crQuery = query(
+        collection(db, "classrepresentative", bucket, `department_${deptCode}`),
+        where("active", "==", true),
+        where("advisorId", "==", advisorId),
+      );
+
+      unsubs.push(
+        onSnapshot(
+          crQuery,
+          (snapshot) => {
+            const reps = snapshot.docs
+              .map((docSnap) => ({
+                id: docSnap.id,
+                ...docSnap.data(),
+                repId:
+                  docSnap.data().authUid ||
+                  docSnap.data().userId ||
+                  docSnap.data().uid ||
+                  docSnap.id,
+                repName: docSnap.data().name || "Class Representative",
+              }))
+              .filter((rep) => {
+                if (!targetYear) return true;
+                return normalizeYear(rep.joiningYear) === targetYear;
+              });
+
+            crResultsByBucket[bucket] = reps;
+            liveData.classrepresentative =
+              Object.values(crResultsByBucket).flat();
+            emit();
+          },
+          (error) => {
+            if (
+              error.code !== "permission-denied" &&
+              error.code !== "not-found"
+            ) {
+              console.warn(
+                `[TodoHelpers] Advisor classrep listener error for ${bucket}:`,
+                error.message,
+              );
+            }
+          },
+        ),
+      );
+    });
+  }
+
+  return () => {
+    unsubs.forEach((unsub) => unsub && unsub());
+  };
+};
+
+/**
+ * Real-time listener for actively linked reps to a specific faculty (source of truth: activeRep flag)
+ * Fetches reps from both users and classrepresentative collections where facultyId matches and activeRep=true
+ * @param {string} facultyId - Faculty/advisor UID
+ * @param {string} departmentId - Department code (optional, but recommended)
+ * @param {Function} callback - Receives linked active reps array
+ * @returns {Function} Unsubscribe function
+ */
+export const getActiveRepsListener = (facultyId, departmentId, callback) => {
+  if (!facultyId) {
+    console.warn("[TodoHelpers] Missing facultyId for active reps listener");
+    callback([]);
+    return () => {};
+  }
+
+  const deptCode = departmentId ? resolveDeptCode(departmentId) : null;
+  const liveData = {
+    users: [],
+    classrepresentative: [],
+  };
+
+  const emit = () => {
+    const merged = new Map();
+
+    liveData.users.forEach((rep) => {
+      const key = rep.repId || rep.id || rep.email;
+      if (!key) return;
+      merged.set(key, {
+        ...rep,
+        repName: rep.repName || rep.name,
+        source: "users",
+      });
+    });
+
+    liveData.classrepresentative.forEach((rep) => {
+      const key = rep.repId || rep.uid || rep.email || rep.id;
+      if (!key) return;
+      const prev = merged.get(key) || {};
+      merged.set(key, {
+        ...rep,
+        ...prev,
+        repName: prev.repName || rep.repName || rep.name,
+        source: prev.source === "users" ? "merged" : "classrepresentative",
+      });
+    });
+
+    callback(Array.from(merged.values()));
+  };
+
+  const unsubs = [];
+
+  // Subscribe to users where facultyId matches and activeRep=true
+  const usersRef = collection(db, "users");
+  const usersQuery = query(
+    usersRef,
+    where("facultyId", "==", facultyId),
+    where("activeRep", "==", true),
+  );
+
+  unsubs.push(
+    onSnapshot(
+      usersQuery,
+      (snapshot) => {
+        const reps = snapshot.docs
+          .map((docSnap) => ({
+            id: docSnap.id,
+            ...docSnap.data(),
+            repId: docSnap.id,
+          }))
+          .filter(
+            (user) =>
+              user.isRepresentative ||
+              user.isCR ||
+              ["cr", "rep", "representative"].includes(
+                (user.role || "").toLowerCase(),
+              ),
+          );
+
+        liveData.users = reps;
+        emit();
+      },
+      (error) => {
+        console.warn(
+          "[TodoHelpers] Active reps (users) listener error:",
+          error.message,
+        );
+        liveData.users = [];
+        emit();
+      },
+    ),
+  );
+
+  // Subscribe to classrepresentative where facultyId matches and activeRep=true
+  if (deptCode) {
+    const yearBuckets = ["year_1", "year_2", "year_3", "year_4"];
+    const crResultsByBucket = {};
+
+    yearBuckets.forEach((bucket) => {
+      const crQuery = query(
+        collection(db, "classrepresentative", bucket, `department_${deptCode}`),
+        where("facultyId", "==", facultyId),
+        where("activeRep", "==", true),
+      );
+
+      unsubs.push(
+        onSnapshot(
+          crQuery,
+          (snapshot) => {
+            const reps = snapshot.docs.map((docSnap) => ({
+              id: docSnap.id,
+              ...docSnap.data(),
+              repId:
+                docSnap.data().authUid ||
+                docSnap.data().userId ||
+                docSnap.data().uid ||
+                docSnap.id,
+              repName: docSnap.data().name || "Class Representative",
+            }));
+
+            crResultsByBucket[bucket] = reps;
+            liveData.classrepresentative =
+              Object.values(crResultsByBucket).flat();
+            emit();
+          },
+          (error) => {
+            if (
+              error.code !== "permission-denied" &&
+              error.code !== "not-found"
+            ) {
+              console.warn(
+                `[TodoHelpers] Active reps (classrepresentative) listener error for ${bucket}:`,
+                error.message,
+              );
+            }
+          },
+        ),
+      );
+    });
+  }
+
+  return () => {
+    unsubs.forEach((unsub) => unsub && unsub());
+  };
 };
 
 /**
@@ -305,25 +637,38 @@ export const getBatchRepsListener = (departmentId, joiningYear, callback) => {
  * @param {string} userRole - User role ('faculty' or 'rep')
  * @returns {boolean} True if user can access
  */
-export const canAccessTodoCollection = (userData, department, joiningYear, userRole) => {
-    if (!userData || !department || !joiningYear) return false;
+export const canAccessTodoCollection = (
+  userData,
+  department,
+  joiningYear,
+  userRole,
+) => {
+  if (!userData || !department || !joiningYear) return false;
 
-    const userDept = resolveDeptCode(userData.departmentId || userData.department || userData.departmentCode);
-    const targetDept = resolveDeptCode(department);
-    const userYear = (userData.advisorJoiningYear || userData.joiningYear || '').toString();
-    const targetYear = joiningYear.toString();
+  const userDept = resolveDeptCode(
+    userData.departmentId || userData.department || userData.departmentCode,
+  );
+  const targetDept = resolveDeptCode(department);
+  const userYear = (
+    userData.advisorJoiningYear ||
+    userData.joiningYear ||
+    ""
+  ).toString();
+  const targetYear = joiningYear.toString();
 
-    // Faculty: Must be Staff Advisor with matching dept and year
-    if (userRole === 'faculty') {
-        return validateStaffAdvisorAccess(userData) &&
-            userDept === targetDept &&
-            userYear === targetYear;
-    }
+  // Faculty: Must be Staff Advisor with matching dept and year
+  if (userRole === "faculty") {
+    return (
+      validateStaffAdvisorAccess(userData) &&
+      userDept === targetDept &&
+      userYear === targetYear
+    );
+  }
 
-    // Student/Rep: Must have matching dept and year
-    if (userRole === 'rep') {
-        return userDept === targetDept && userYear === targetYear;
-    }
+  // Student/Rep: Must have matching dept and year
+  if (userRole === "rep") {
+    return userDept === targetDept && userYear === targetYear;
+  }
 
-    return false;
+  return false;
 };

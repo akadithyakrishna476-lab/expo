@@ -228,6 +228,7 @@ export const assignClassRepresentative = async (student, facultyId) => {
       assignedAt: serverTimestamp(),
       assignedBy: facultyId,
       active: true,
+      activeRep: true,
       authUid: authResult.uid || null
     };
 

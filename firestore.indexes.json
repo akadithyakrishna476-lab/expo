@@ -137,6 +137,20 @@
                     "order": "DESCENDING"
                 }
             ]
+        },
+        {
+            "collection": "facultyRepChats",
+            "queryScope": "COLLECTION",
+            "fields": [
+                {
+                    "fieldPath": "participants",
+                    "arrayConfig": "CONTAINS"
+                },
+                {
+                    "fieldPath": "lastUpdated",
+                    "order": "DESCENDING"
+                }
+            ]
         }
     ],
     "fieldOverrides": [
