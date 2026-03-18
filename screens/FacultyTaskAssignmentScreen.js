@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useRouter } from 'expo-router';
-import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, onSnapshot, serverTimestamp, updateDoc, writeBatch } from 'firebase/firestore';
+import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, onSnapshot, query, serverTimestamp, updateDoc, where, writeBatch } from 'firebase/firestore';
 import { useEffect, useRef, useState } from 'react';
 import {
     ActivityIndicator,
@@ -278,6 +278,61 @@ const FacultyTaskAssignmentScreen = () => {
         return dt && dt.getMonth() + 1 === m;
     };
 
+    const ensureRepresentativeAssigned = async () => {
+        try {
+            const resolvedYearBucket = advisorYearId
+                ? (advisorYearId.includes('_') ? advisorYearId : advisorYearId.replace(/^year/, 'year_'))
+                : `year_${selectedYear}`;
+            console.log('ensureRepresentativeAssigned: yearBucket=', resolvedYearBucket, 'departmentId=', departmentId);
+            if (!resolvedYearBucket || !departmentId) return null;
+
+            const reprCol = collection(db, 'classrepresentative', resolvedYearBucket, `department_${departmentId}`);
+            console.log('Querying path:', `classrepresentative/${resolvedYearBucket}/department_${departmentId}`);
+
+            // If we already have a candidate rep ID, validate it first
+            if (assignedRepId) {
+                const repDocRef = doc(db, 'classrepresentative', resolvedYearBucket, `department_${departmentId}`, assignedRepId);
+                const repSnap = await getDoc(repDocRef);
+                if (repSnap.exists()) {
+                    const repData = repSnap.data();
+                    const repName = repData.name || repData.studentName || repData.repName || '';
+                    setAssignedRepName(repName);
+                    return { id: assignedRepId, name: repName };
+                }
+                // Fall back if stored repId is no longer valid
+                console.log('Stored repId not found in Firestore, searching for a valid representative...');
+            }
+
+            const repQuery = query(reprCol, where('active', '==', true));
+            let repSnap = await getDocs(repQuery);
+            console.log('Active reps found:', repSnap.size);
+
+            // Fallback: if no active rep found, take first rep record in the department/year
+            if (repSnap.empty) {
+                console.log('No active reps, querying all reps');
+                repSnap = await getDocs(reprCol);
+                console.log('All reps found:', repSnap.size);
+            }
+
+            if (!repSnap.empty) {
+                const repDoc = repSnap.docs[0];
+                const repData = repDoc.data();
+                console.log('Assigning rep:', repDoc.id, repData);
+                const repId = repDoc.id;
+                const repName = repData.name || repData.studentName || repData.repName || '';
+                setAssignedRepId(repId);
+                setAssignedRepName(repName);
+                return { id: repId, name: repName };
+            } else {
+                console.log('No reps found at all');
+                return null;
+            }
+        } catch (e) {
+            console.warn('Failed to auto-assign representative:', e);
+            return null;
+        }
+    };
+
     const handleSaveTask = async () => {
         try {
             if (!taskTitle.trim()) {
@@ -292,7 +347,17 @@ const FacultyTaskAssignmentScreen = () => {
                 Alert.alert('No Students', 'No students found to assign.');
                 return;
             }
-            if (!assignedRepId) {
+
+            // Ensure we have a current representative assigned (sometimes stored elsewhere)
+            let repId = assignedRepId;
+            let repName = assignedRepName;
+            if (!repId) {
+                const rep = await ensureRepresentativeAssigned();
+                repId = rep?.id;
+                repName = rep?.name;
+            }
+
+            if (!repId) {
                 Alert.alert('Error', 'No representative assigned.');
                 return;
             }
@@ -329,7 +394,7 @@ const FacultyTaskAssignmentScreen = () => {
                 students: assignedStudentsList,
                 subTasks: editingTask?.subTasks || [],
                 status: 'active',
-                assignedTo: assignedRepId
+                assignedTo: repId
             };
 
             const yearCollectionId = `year_${selectedYear}`;

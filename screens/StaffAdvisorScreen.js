@@ -861,6 +861,62 @@ const StaffAdvisorScreen = () => {
     }
   };
 
+  const handleDeleteSubTask = async (task, subTaskIndex) => {
+    if (userRole !== "faculty") {
+      Alert.alert(
+        "Permission Denied",
+        "Only Staff Advisors can delete checklist items.",
+      );
+      return;
+    }
+
+    if (task.completed && task.completedBy === "faculty") {
+      Alert.alert(
+        "Cannot Delete",
+        "Cannot delete checklist items from a completed task. Please mark the task as pending first.",
+      );
+      return;
+    }
+
+    Alert.alert(
+      "Delete Checklist Item",
+      "Are you sure you want to delete this checklist item?",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete",
+          onPress: async () => {
+            try {
+              const resolvedDept = resolveDeptCode(
+                task.department || advisorDept || userData?.departmentId,
+                userData?.departmentName || userData?.department || "",
+              );
+              const yearStr = (task.joiningYear || advisorJoiningYear)?.toString();
+
+              const taskRef = getTodoDocRef(resolvedDept, yearStr, task.id);
+              if (!taskRef) {
+                Alert.alert("Error", "Unable to determine collection");
+                return;
+              }
+
+              const updatedSubTasks = [...(task.subTasks || [])];
+              updatedSubTasks.splice(subTaskIndex, 1);
+
+              await updateDoc(taskRef, {
+                subTasks: updatedSubTasks,
+                updatedAt: serverTimestamp(),
+              });
+            } catch (error) {
+              console.error("Error deleting subtask:", error);
+              Alert.alert("Error", "Failed to delete checklist item");
+            }
+          },
+          style: "destructive",
+        },
+      ],
+    );
+  };
+
   const handleDeleteTask = (task) => {
     if (userRole !== "faculty") {
       Alert.alert("Permission Denied", "Only Staff Advisors can delete tasks.");

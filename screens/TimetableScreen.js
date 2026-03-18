@@ -47,6 +47,19 @@ const safe = (val, fallback = "") => {
   return s;
 };
 
+// Helper used to decide what to show for entries created by a Class Representative.
+// CR entries should not expose the CR's name in the UI.
+const isRepEntry = (entry) =>
+  entry?.createdByRole === "rep" || entry?.isRepPlaceholder === true;
+const getEntryDisplayName = (entry) => {
+  if (!entry) return "";
+  return isRepEntry(entry) ? "" : entry.facultyName || "";
+};
+const getEntryDisplayNameForModal = (entry) => {
+  if (!entry) return "Unknown";
+  return isRepEntry(entry) ? "Class Representative" : entry.facultyName || "Unknown";
+};
+
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
 
 // Period indices 0-7 (used for mapping to slot arrays)
@@ -1555,7 +1568,7 @@ const TimetableScreen = () => {
         statusMarkedAt: statusMarkedAt,
         createdByRole: userRole,
         facultyId: auth.currentUser?.uid || null,
-        facultyName: facultyName || "",
+        facultyName: userRole === "faculty" ? (facultyName || "") : "",
         collegeId: userCollegeId || null,
       };
 
@@ -1592,7 +1605,11 @@ const TimetableScreen = () => {
           if (isMounted) setLoading(false);
           Alert.alert(
             "Slot Conflict",
-            `This slot is already assigned to ${existingData.facultyName || "another faculty"} for ${existingData.subjectName || "a subject"}.`,
+            `This slot is already assigned to ${
+              existingData.createdByRole === "rep"
+                ? "a class representative"
+                : existingData.facultyName || "another faculty"
+            } for ${existingData.subjectName || "a subject"}.`,
           );
           return; // Stop execution, validation failed
         }
@@ -1963,11 +1980,11 @@ const TimetableScreen = () => {
                           )}
                         </>
                       )}
-                      {classData?.facultyName && (
+                      {getEntryDisplayName(classData) ? (
                         <Text style={styles.cellFaculty} numberOfLines={2}>
-                          {classData.facultyName}
+                          {getEntryDisplayName(classData)}
                         </Text>
-                      )}
+                      ) : null}
                       {(() => {
                         const isCurrentHour =
                           currentTimeMinutes >=
@@ -2261,7 +2278,7 @@ const TimetableScreen = () => {
                 {selectedSlot?.entry?.subjectName}
               </Text>
               <Text style={styles.statusInfoSub}>
-                {selectedSlot?.entry?.facultyName}
+                {getEntryDisplayNameForModal(selectedSlot?.entry)}
               </Text>
             </View>
 
@@ -2803,7 +2820,7 @@ const TimetableScreen = () => {
 
               <Text style={styles.inputLabel}>Faculty</Text>
               <Text style={styles.statusInfoSub}>
-                {detailSubject?.facultyName || "Unknown"}
+                {getEntryDisplayNameForModal(detailSubject)}
               </Text>
             </View>
 

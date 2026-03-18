@@ -493,13 +493,6 @@ const CRDashboard = () => {
       description: "Manage tasks",
     },
     {
-      title: "Password Sharing",
-      icon: "key",
-      color: "#1f6feb",
-      screen: "/password-sharing",
-      description: "Share temp passwords",
-    },
-    {
       title: "Task Assignments",
       icon: "clipboard",
       color: "#e67e22",

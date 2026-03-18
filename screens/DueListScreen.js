@@ -114,7 +114,7 @@ const StudentItem = memo(({ student, isLocked, onToggle, due }) => {
     );
 });
 
-const DueItem = memo(({ due, userRole, advisorDept, advisorJoiningYear, expandedDueId, setExpandedDueId, onTogglePayment, onDeleteDue }) => {
+const DueItem = memo(({ due, userRole, advisorDept, advisorJoiningYear, expandedDueId, setExpandedDueId, onTogglePayment, onEditDue, onDeleteDue }) => {
     const isExpanded = expandedDueId === due.id;
     const [dueStudents, setDueStudents] = useState([]);
     const [dueStudentsLoading, setDueStudentsLoading] = useState(false);
@@ -153,6 +153,9 @@ const DueItem = memo(({ due, userRole, advisorDept, advisorJoiningYear, expanded
                     <View style={styles.dueHeaderTextCol}>
                         <Text style={styles.dueTitle}>{due.dueFor}</Text>
                         <Text style={styles.dueStats}>{paidCount} of {totalCount} paid</Text>
+                        {typeof due.amount === 'number' && (
+                            <Text style={styles.dueAmount}>₹{due.amount}</Text>
+                        )}
                         {due.dueDate && <Text style={styles.dueDeadline}>Due By: {due.dueDate}</Text>}
                     </View>
                 </TouchableOpacity>
@@ -160,7 +163,7 @@ const DueItem = memo(({ due, userRole, advisorDept, advisorJoiningYear, expanded
                 <View style={styles.dueActions}>
                     {userRole === 'faculty' && (
                         <>
-                            <TouchableOpacity style={styles.actionIconCell}>
+                            <TouchableOpacity style={styles.actionIconCell} onPress={() => onEditDue(due)}>
                                 <Ionicons name="pencil" size={20} color="#16a085" />
                             </TouchableOpacity>
                             <TouchableOpacity
@@ -228,8 +231,9 @@ const DueListScreen = () => {
     const [students, setStudents] = useState([]);
     const [expandedDueId, setExpandedDueId] = useState(null);
     const [showAddModal, setShowAddModal] = useState(false);
+    const [editingDueId, setEditingDueId] = useState(null);
 
-    // New Due Form
+    // New / Edit Due Form
     const [newDueFor, setNewDueFor] = useState('');
     const [newDueAmount, setNewDueAmount] = useState('');
     const [newDueDate, setNewDueDate] = useState('');
@@ -591,10 +595,71 @@ const DueListScreen = () => {
             setNewDueDate('');
             setDueDateError('');
             setShowAddModal(false);
+            setEditingDueId(null);
             Alert.alert('Success', `Due created with ${students.length} students.`);
         } catch (error) {
             console.error('Error adding due:', error);
             Alert.alert('Error', 'Failed to create due: ' + error.message);
+        }
+    };
+
+    const openEditDueModal = (due) => {
+        setEditingDueId(due.id);
+        setNewDueFor(due.dueFor || '');
+        setNewDueAmount(due.amount ? String(due.amount) : '');
+        setNewDueDate(due.dueDate || '');
+        setDueDateError('');
+        setShowAddModal(true);
+    };
+
+    const handleUpdateDue = async () => {
+        if (!editingDueId) return;
+
+        if (!newDueFor.trim() || !newDueAmount.trim() || !newDueDate.trim()) {
+            Alert.alert('Error', 'Please fill all fields');
+            return;
+        }
+
+        if (!isValidDateFormat(newDueDate.trim())) {
+            setDueDateError('Invalid format. Use DD/MM/YYYY (e.g., 25/12/2025)');
+            return;
+        } else {
+            setDueDateError('');
+        }
+
+        const amountNum = parseFloat(newDueAmount);
+        if (isNaN(amountNum)) {
+            Alert.alert('Error', 'Amount must be a number');
+            return;
+        }
+
+        try {
+            const dueRef = getDueListDocRef(advisorDept, advisorJoiningYear, editingDueId);
+            await updateDoc(dueRef, {
+                dueFor: newDueFor.trim(),
+                amount: amountNum,
+                dueDate: newDueDate.trim(),
+                updatedAt: serverTimestamp(),
+            });
+
+            setNewDueFor('');
+            setNewDueAmount('');
+            setNewDueDate('');
+            setDueDateError('');
+            setShowAddModal(false);
+            setEditingDueId(null);
+            Alert.alert('Success', 'Due updated successfully.');
+        } catch (error) {
+            console.error('Error updating due:', error);
+            Alert.alert('Error', 'Failed to update due: ' + error.message);
+        }
+    };
+
+    const handleSaveDue = () => {
+        if (editingDueId) {
+            handleUpdateDue();
+        } else {
+            handleAddDue();
         }
     };
 
@@ -759,7 +824,17 @@ const DueListScreen = () => {
 
             <ScrollView contentContainerStyle={styles.content}>
                 {userRole === 'faculty' && (
-                    <TouchableOpacity style={styles.createTaskButton} onPress={() => setShowAddModal(true)}>
+                    <TouchableOpacity
+                        style={styles.createTaskButton}
+                        onPress={() => {
+                            setEditingDueId(null);
+                            setNewDueFor('');
+                            setNewDueAmount('');
+                            setNewDueDate('');
+                            setDueDateError('');
+                            setShowAddModal(true);
+                        }}
+                    >
                         <Ionicons name="add-circle" size={24} color="#fff" />
                         <Text style={styles.createTaskButtonText}>Create New Due</Text>
                     </TouchableOpacity>
@@ -785,6 +860,7 @@ const DueListScreen = () => {
                             expandedDueId={expandedDueId}
                             setExpandedDueId={setExpandedDueId}
                             onTogglePayment={handleTogglePayment}
+                            onEditDue={openEditDueModal}
                             onDeleteDue={handleDeleteDue}
                         />
                     ))
@@ -801,8 +877,15 @@ const DueListScreen = () => {
                 <View style={styles.modalOverlay}>
                     <View style={styles.modalContent}>
                         <View style={styles.modalHeader}>
-                            <Text style={styles.modalTitle}>New Due Entry</Text>
-                            <TouchableOpacity onPress={() => setShowAddModal(false)}>
+                            <Text style={styles.modalTitle}>
+                                {editingDueId ? 'Edit Due Entry' : 'New Due Entry'}
+                            </Text>
+                            <TouchableOpacity
+                                onPress={() => {
+                                    setShowAddModal(false);
+                                    setEditingDueId(null);
+                                }}
+                            >
                                 <Ionicons name="close" size={24} color="#2c3e50" />
                             </TouchableOpacity>
                         </View>
@@ -839,8 +922,10 @@ const DueListScreen = () => {
                         />
                         {dueDateError ? <Text style={styles.errorText}>{dueDateError}</Text> : null}
 
-                        <TouchableOpacity style={styles.submitButton} onPress={handleAddDue}>
-                            <Text style={styles.submitButtonText}>Create Due</Text>
+                        <TouchableOpacity style={styles.submitButton} onPress={handleSaveDue}>
+                            <Text style={styles.submitButtonText}>
+                                {editingDueId ? 'Update Due' : 'Create Due'}
+                            </Text>
                         </TouchableOpacity>
                     </View>
                 </View>
@@ -974,6 +1059,12 @@ const styles = StyleSheet.create({
     dueStats: {
         fontSize: 14,
         color: '#7f8c8d',
+        marginTop: 2,
+    },
+    dueAmount: {
+        fontSize: 14,
+        color: '#2c3e50',
+        fontWeight: '600',
         marginTop: 2,
     },
     dueDeadline: {
